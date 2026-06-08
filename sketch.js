@@ -19,6 +19,8 @@ let cameraFacingMode = "environment";
 let availableCameras = [];
 let currentCameraIndex = 0;
 let isMobile = false;
+let photoMode = false;
+let ditheredUpload = null;
 
 function setup() {
   isMobile = window.innerWidth <= 600;
@@ -68,6 +70,23 @@ function setup() {
 
   const flipButton = document.getElementById("flip-button");
   flipButton.addEventListener("click", flipCamera);
+
+  if (!isMobile) {
+    document.getElementById("upload-trigger").addEventListener("click", (e) => {
+      e.preventDefault();
+      document.getElementById("photo-upload").click();
+    });
+    document.getElementById("photo-upload").addEventListener("change", (e) => {
+      processPhotoFile(e.target.files[0]);
+      e.target.value = "";
+    });
+  }
+
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    processPhotoFile(e.dataTransfer.files[0]);
+  });
 }
 
 async function captureImage() {
@@ -355,6 +374,16 @@ function flipCamera() {
 function draw() {
   background(8, 8, 8);
 
+  if (photoMode && ditheredUpload) {
+    image(ditheredUpload, 0, 0);
+    if (flashAlpha > 0) {
+      fill(240, 236, 216, flashAlpha);
+      rect(0, 0, width, height);
+      flashAlpha *= 0.5;
+    }
+    return;
+  }
+
   if (
     !video ||
     !video.elt ||
@@ -502,6 +531,100 @@ function applyFloydSteinbergDither() {
 
   img.updatePixels();
 
+  return img;
+}
+
+function processPhotoFile(file) {
+  if (!file || !file.type.startsWith("image/")) return;
+  const url = URL.createObjectURL(file);
+  loadImage(url, (img) => {
+    const canvasAspect = width / height;
+    const imgAspect = img.width / img.height;
+    let drawWidth = width;
+    let drawHeight = height;
+    let drawX = 0;
+    let drawY = 0;
+    if (imgAspect > canvasAspect) {
+      drawWidth = height * imgAspect;
+      drawX = -(drawWidth - width) / 2;
+    } else {
+      drawHeight = width / imgAspect;
+      drawY = -(drawHeight - height) / 2;
+    }
+    const g = createGraphics(width, height);
+    g.pixelDensity(1);
+    g.noSmooth();
+    g.image(img, drawX, drawY, drawWidth, drawHeight);
+    g.loadPixels();
+    const src = createImage(width, height);
+    src.loadPixels();
+    for (let i = 0; i < src.pixels.length; i++) {
+      src.pixels[i] = g.pixels[i];
+    }
+    src.updatePixels();
+    g.remove();
+    ditheredUpload = applyDitherToImage(src);
+    photoMode = true;
+    if (video && video.elt) video.elt.pause();
+    URL.revokeObjectURL(url);
+  });
+}
+
+function applyDitherToImage(src) {
+  const w = src.width;
+  const h = src.height;
+  const img = createImage(w, h);
+  src.loadPixels();
+  img.loadPixels();
+  const srcPixels = src.pixels;
+  const dstPixels = img.pixels;
+  const error = Array(w * h * 4).fill(0);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const pixelIndex = (y * w + x) * 4;
+      let r = srcPixels[pixelIndex] + error[pixelIndex];
+      let g = srcPixels[pixelIndex + 1] + error[pixelIndex + 1];
+      let b = srcPixels[pixelIndex + 2] + error[pixelIndex + 2];
+      const a = srcPixels[pixelIndex + 3];
+      r = Math.max(0, Math.min(255, r));
+      g = Math.max(0, Math.min(255, g));
+      b = Math.max(0, Math.min(255, b));
+      const closest = findClosestColor(r, g, b);
+      const [cr, cg, cb] = closest.rgb;
+      dstPixels[pixelIndex] = cr;
+      dstPixels[pixelIndex + 1] = cg;
+      dstPixels[pixelIndex + 2] = cb;
+      dstPixels[pixelIndex + 3] = a;
+      const errorR = r - cr;
+      const errorG = g - cg;
+      const errorB = b - cb;
+      if (x + 1 < w) {
+        const nextPixel = (y * w + x + 1) * 4;
+        error[nextPixel] += (errorR * 7) / 16;
+        error[nextPixel + 1] += (errorG * 7) / 16;
+        error[nextPixel + 2] += (errorB * 7) / 16;
+      }
+      if (y + 1 < h && x - 1 >= 0) {
+        const nextPixel = ((y + 1) * w + x - 1) * 4;
+        error[nextPixel] += (errorR * 3) / 16;
+        error[nextPixel + 1] += (errorG * 3) / 16;
+        error[nextPixel + 2] += (errorB * 3) / 16;
+      }
+      if (y + 1 < h) {
+        const nextPixel = ((y + 1) * w + x) * 4;
+        error[nextPixel] += (errorR * 5) / 16;
+        error[nextPixel + 1] += (errorG * 5) / 16;
+        error[nextPixel + 2] += (errorB * 5) / 16;
+      }
+      if (y + 1 < h && x + 1 < w) {
+        const nextPixel = ((y + 1) * w + x + 1) * 4;
+        error[nextPixel] += (errorR * 1) / 16;
+        error[nextPixel + 1] += (errorG * 1) / 16;
+        error[nextPixel + 2] += (errorB * 1) / 16;
+      }
+    }
+  }
+  img.updatePixels();
   return img;
 }
 

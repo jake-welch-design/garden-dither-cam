@@ -33,6 +33,28 @@ a {
   color: #f4b0a0;
 }
 
+#upload-link {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: monospace;
+  font-size: 10px;
+  z-index: 999;
+  margin-top: 20px;
+  white-space: nowrap;
+}
+
+#upload-link a {
+  color: #48a8c8;
+}
+
+@media (max-width: 600px) {
+  #upload-link {
+    display: none;
+  }
+}
+
 #controls-container {
   position: fixed;
   top: 30px;
